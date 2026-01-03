@@ -5,12 +5,45 @@
     android:layout_height="match_parent"
     android:background="#000">
 
-    <ImageView
-        android:id="@+id/photoView"
+    <!-- Stack A -->
+    <FrameLayout
+        android:id="@+id/stackA"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitCenter"
-        android:contentDescription="@string/app_name" />
+        android:alpha="1">
+
+        <ImageView
+            android:id="@+id/bgA"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop" />
+
+        <ImageView
+            android:id="@+id/fgA"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
+
+    <!-- Stack B -->
+    <FrameLayout
+        android:id="@+id/stackB"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0">
+
+        <ImageView
+            android:id="@+id/bgB"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop" />
+
+        <ImageView
+            android:id="@+id/fgB"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitCenter" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/statusView"

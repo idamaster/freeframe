@@ -1,6 +1,7 @@
 package com.example.freeframe
 
 import ManifestItem
+import android.view.View
 import android.os.Handler
 import android.os.Bundle
 import android.os.Looper
@@ -8,7 +9,6 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.appcompat.app.AppCompatActivity
 import android.graphics.drawable.Drawable
 import android.util.Log
 import android.view.KeyEvent
@@ -26,12 +26,23 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
 
     // ---- CONFIG ----
+    private lateinit var stackA: View
+    private lateinit var stackB: View
+    private lateinit var bgA: ImageView
+    private lateinit var fgA: ImageView
+    private lateinit var bgB: ImageView
+    private lateinit var fgB: ImageView
+
+    private var showingA = true
+    private val fadeMs = 350L
+
     private val baseUrl = "http://192.168.1.213:8000" // <- your Pi IP
     private val token: String? = "changeme"               // GETs are public now
     private val remoteKeys: List<Int> = listOf(131, 132, 19, 21, 22, 20, 4, 134, 23, 24, 25)
     private val maxSlides = 200          // last N items in rotation
     private val slideMs: Long = 8000     // time per slide
     private val pollMs: Long = 10000 // how often to refresh manifest
+
     // ----------------
     private lateinit var photoView: ImageView
     private lateinit var statusView: TextView
@@ -42,24 +53,40 @@ class MainActivity : ComponentActivity() {
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     // Slideshow state
-    @Volatile private var currentItems: List<ManifestItem> = emptyList()
-    @Volatile private var slideIndex: Int = 0
-    @Volatile private var lastManifestSignature: String? = null
+    @Volatile
+    private var currentItems: List<ManifestItem> = emptyList()
+    @Volatile
+    private var slideIndex: Int = 0
+    @Volatile
+    private var lastManifestSignature: String? = null
 
     private var isRunning = false
+
     data class RemoteKeyPressEvent(val keyCode: Int)
 
-    override fun onKeyUp(keyCode: Int, event:KeyEvent): Boolean {
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         setStatus("Key Recieved $keyCode")
         return super.onKeyUp(keyCode, event)
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContentView(R.layout.activity_main)
-        photoView = findViewById(R.id.photoView)
+        stackA = findViewById(R.id.stackA)
+        stackB = findViewById(R.id.stackB)
+        bgA = findViewById(R.id.bgA)
+        fgA = findViewById(R.id.fgA)
+        bgB = findViewById(R.id.bgB)
+        fgB = findViewById(R.id.fgB)
+
+        stackA.alpha = 1f
+        stackB.alpha = 0f
+        bgA.alpha = 0.35f
+        bgB.alpha = 0.35f
+        //photoView = findViewById(R.id.photoView)
         statusView = findViewById(R.id.statusView)
 
         client = Client(baseUrl, token)
@@ -101,7 +128,8 @@ class MainActivity : ComponentActivity() {
 
                 // Compute a lightweight signature so we only swap lists when changed.
                 // Use the first few IDs (newest ones) so we detect new uploads quickly.
-                val sig = items.take(10).joinToString("|") { it.id ?: it.filename ?: it.library_relpath ?: "" }
+                val sig = items.take(10)
+                    .joinToString("|") { it.id ?: it.filename ?: it.library_relpath ?: "" }
 
                 if (sig.isNotBlank() && sig != lastManifestSignature) {
                     lastManifestSignature = sig
@@ -146,49 +174,76 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // Cache-bust to avoid stale loads on some devices
-        val cacheBustUrl =
-            if (url.contains("?")) "$url&t=${System.currentTimeMillis()}" else "$url?t=${System.currentTimeMillis()}"
-
-        val previous = photoView.drawable
-
-        Glide.with(this)
-            .load(url)
-            .fitCenter()
-            /*
-            .listener( object : RequestListener<Drawable> {
-
-                fun onLoadFailed(
-                    e: GlideException?,
-                    model: Any?,
-                    target: Target<Drawable>?,
-                    isFirstResource: Boolean
-                ): Boolean {
-                    setStatus("Image load failed: ${e?.message}")
-                    return false
-                }
-
-                fun onResourceReady(
-                    resource: Drawable?,
-                    model: Any?,
-                    target: Target<Drawable>?,
-                    dataSource: DataSource?,
-                    isFirstResource: Boolean
-                ): Boolean {
-                    return false
-                }
-            })
-            */
-            //.placeholder(previous)
-            //.error(previous)
-            .transition(DrawableTransitionOptions.withCrossFade(400))
-            .into(photoView)
-
+        showUrlSmooth(url)
 
         val label = item.library_relpath ?: item.filename ?: item.id ?: "slide"
-
         setStatus("Showing $label • ${timeFmt.format(Date())} • ${slideIndex}/${items.size}")
 
         scheduleNextSlide(slideMs)
     }
+    private fun showUrlSmooth(url: String) {
+        val incomingStack = if (showingA) stackB else stackA
+        val outgoingStack = if (showingA) stackA else stackB
+        val incomingBg = if (showingA) bgB else bgA
+        val incomingFg = if (showingA) fgB else fgA
+
+        incomingStack.animate().cancel()
+        outgoingStack.animate().cancel()
+
+        // Keep current stack visible until new FG is decoded
+        incomingStack.alpha = 0f
+
+        // BG: fills screen, dimmed
+        //incomingBg.alpha = 0.15f
+        Glide.with(this)
+            .load(url)
+            .centerCrop()
+            .dontAnimate()
+            .into(incomingBg)
+
+        // FG: true image (no crop). When ready, crossfade stacks.
+        Glide.with(this)
+            .load(url)
+            .fitCenter()
+            .dontAnimate()
+            .listener(object : RequestListener<Drawable> {
+                override fun onLoadFailed(
+                    e: GlideException?,
+                    model: Any?,
+                    target: Target<Drawable?>,
+                    isFirstResource: Boolean
+                ): Boolean {
+                    runOnUiThread {
+                        setStatus("FG load failed: ${e?.rootCauses?.firstOrNull()?.message ?: e?.message}")
+                    }
+                    return false
+                }
+
+                override fun onResourceReady(
+                    resource: Drawable,
+                    model: Any,
+                    target: Target<Drawable?>?,
+                    dataSource: DataSource,
+                    isFirstResource: Boolean
+                ): Boolean {
+                    runOnUiThread {
+                        incomingStack.alpha = 0f
+                        incomingStack.animate()
+                            .alpha(1f)
+                            .setDuration(fadeMs)
+                            .withEndAction {
+                                outgoingStack.alpha = 0f
+                                showingA = !showingA
+                            }
+                            .start()
+                    }
+                    return false
+                }
+            })
+
+            .into(incomingFg)
+    }
+
+
+
 }
