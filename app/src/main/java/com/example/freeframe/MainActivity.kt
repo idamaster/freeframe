@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
         incomingStack.animate().cancel()
         outgoingStack.animate().cancel()
         incomingStack.bringToFront()
-
+        statusView.bringToFront()
         outgoingStack.alpha = 1f
         incomingStack.alpha = 0f
 
