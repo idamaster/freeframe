@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         setStatus("Key Recieved $keyCode")
+
         return super.onKeyUp(keyCode, event)
     }
 
