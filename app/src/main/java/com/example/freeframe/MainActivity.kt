@@ -186,11 +186,13 @@ class MainActivity : ComponentActivity() {
         val outgoingStack = if (showingA) stackA else stackB
         val incomingBg = if (showingA) bgB else bgA
         val incomingFg = if (showingA) fgB else fgA
+        //val outgoingFg = if (showingA) fgA else fgB
 
         incomingStack.animate().cancel()
         outgoingStack.animate().cancel()
+        incomingStack.bringToFront()
 
-        // Keep current stack visible until new FG is decoded
+        outgoingStack.alpha = 1f
         incomingStack.alpha = 0f
 
         // BG: fills screen, dimmed
@@ -226,7 +228,22 @@ class MainActivity : ComponentActivity() {
                     dataSource: DataSource,
                     isFirstResource: Boolean
                 ): Boolean {
+                    val w = resource.intrinsicWidth
+                    val h = resource.intrinsicHeight
+
+                    val scaleType = chooseDisplayMode(w, h)
+                    //imageView.scaleType = scaleType
+                    incomingFg.scaleType = scaleType
+                    if (scaleType == ImageView.ScaleType.CENTER_CROP) {
+                        applyTopBiasCenterCrop(
+                            incomingFg,
+                            w,
+                            h,
+                            bias = 0.15f // tuned for 5:8 frame
+                        )
+                    }
                     runOnUiThread {
+                        setStatus("Am I showing incoming FG: ${incomingFg}")
                         incomingStack.alpha = 0f
                         incomingStack.animate()
                             .alpha(1f)
@@ -243,7 +260,50 @@ class MainActivity : ComponentActivity() {
 
             .into(incomingFg)
     }
+    private fun chooseDisplayMode(imageW: Int, imageH: Int): ImageView.ScaleType {
+        val imageRatio = imageW.toFloat() / imageH.toFloat()   // W/H
+        val viewRatio = 800f / 1280f                           // 0.625
 
+        val isPortrait = imageH > imageW
+        val isLandscape = imageW > imageH
 
+        val closeTo34 = kotlin.math.abs(imageRatio - 0.75f) <= 0.08f
+        val closeTo916 = kotlin.math.abs(imageRatio - (9f / 16f)) <= 0.06f
 
+        return when {
+            isLandscape -> ImageView.ScaleType.FIT_CENTER
+            isPortrait && closeTo916 -> ImageView.ScaleType.FIT_CENTER
+            isPortrait && closeTo34 -> ImageView.ScaleType.CENTER_CROP
+            else -> ImageView.ScaleType.FIT_CENTER
+        }
+    }
+    private fun applyTopBiasCenterCrop(
+        imageView: ImageView,
+        imageW: Int,
+        imageH: Int,
+        bias: Float = 0.12f // 0 = centered, 0.2 = crop window moves up more
+    ) {
+        imageView.scaleType = ImageView.ScaleType.MATRIX
+
+        val vw = imageView.width.toFloat()
+        val vh = imageView.height.toFloat()
+        val dw = imageW.toFloat()
+        val dh = imageH.toFloat()
+
+        val scale = maxOf(vw / dw, vh / dh) // centerCrop scale
+        val scaledW = dw * scale
+        val scaledH = dh * scale
+
+        val dx = (vw - scaledW) * 0.5f // center horizontally
+
+        // Move up a bit: dy is negative when scaledH > vh.
+        val maxUp = (vh - scaledH) // negative number
+        val dy = maxUp * bias      // e.g. 12% toward the top
+
+        val m = android.graphics.Matrix()
+        m.setScale(scale, scale)
+        m.postTranslate(dx, dy)
+
+        imageView.imageMatrix = m
+    }
 }
